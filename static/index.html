@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Carrier Monitor · 三大运营商话费与流量监控</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <div class="bg-orb orb-1"></div>
+  <div class="bg-orb orb-2"></div>
+
+  <div class="container">
+    <header class="topbar">
+      <div>
+        <h1>Carrier Monitor</h1>
+        <p class="subtitle">中国电信 · 中国联通 · 中国移动 话费流量与登录态长效监控</p>
+      </div>
+      <div class="topbar-actions">
+        <button class="btn btn-ghost" id="btnNotifyModal">推送设置</button>
+        <button class="btn btn-ghost" id="btnRefreshAll">全部刷新</button>
+        <button class="btn btn-primary" id="btnAddAccount">+ 添加账号</button>
+      </div>
+    </header>
+
+    <section class="summary-strip" id="summaryStrip"></section>
+
+    <main class="cards-grid" id="cardsGrid"></main>
+
+    <footer class="footer">
+      <span>对外汇总接口：<code>GET /api/summary</code>（可接入 Home Assistant / Scriptable）</span>
+      <span>会话凭证使用 Fernet 加密持久化存储，重启容器不丢失</span>
+    </footer>
+  </div>
+
+  <!-- 添加账号弹窗 -->
+  <div class="modal-backdrop hidden" id="addModal">
+    <div class="modal">
+      <div class="modal-header">
+        <h2>添加运营商账号</h2>
+        <button class="icon-btn" data-close="addModal">&times;</button>
+      </div>
+      <form id="addAccountForm" class="form-grid">
+        <label>
+          <span>备注名称 *</span>
+          <input name="name" required placeholder="例如：主卡-电信" />
+        </label>
+        <label>
+          <span>运营商 *</span>
+          <select name="carrier">
+            <option value="telecom">中国电信</option>
+            <option value="unicom">中国联通</option>
+            <option value="mobile">中国移动</option>
+            <option value="mock">演示数据 (Mock)</option>
+          </select>
+        </label>
+        <label>
+          <span>手机号</span>
+          <input name="phone" placeholder="13800000000（移动必填）" />
+        </label>
+        <label>
+          <span>同步间隔（分钟）</span>
+          <input name="poll_interval_minutes" type="number" min="5" max="1440" value="30" />
+        </label>
+        <label>
+          <span>保活间隔（分钟）</span>
+          <input name="keep_alive_interval_minutes" type="number" min="15" max="1440" value="180" />
+        </label>
+        <label>
+          <span>低余额告警阈值（元）</span>
+          <input name="balance_alert_threshold" type="number" step="0.01" placeholder="如 20" />
+        </label>
+        <label class="full">
+          <span>低流量告警阈值（MB）</span>
+          <input name="data_alert_threshold_mb" type="number" step="100" placeholder="如 2048 表示剩余不足 2GB 推送" />
+        </label>
+        <label class="full">
+          <span>Cookie（推荐，持久化加密保存）</span>
+          <textarea name="cookie" rows="3" placeholder="从官方网上营业厅或 App 抓包获取的 Cookie"></textarea>
+        </label>
+        <label class="full">
+          <span>Token / token_online（可选）</span>
+          <input name="token" placeholder="如联通 token_online 或电信 Bearer Token" />
+        </label>
+        <label class="full">
+          <span>OpenID（可选，联通小程序常用）</span>
+          <input name="open_id" placeholder="小程序 OpenID" />
+        </label>
+        <div class="modal-actions full">
+          <button type="button" class="btn btn-ghost" data-close="addModal">取消</button>
+          <button type="submit" class="btn btn-primary">保存并同步</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 更新凭证弹窗 -->
+  <div class="modal-backdrop hidden" id="sessionModal">
+    <div class="modal">
+      <div class="modal-header">
+        <h2 id="sessionModalTitle">更新登录凭证</h2>
+        <button class="icon-btn" data-close="sessionModal">&times;</button>
+      </div>
+      <form id="sessionForm" class="form-grid">
+        <input type="hidden" name="account_id" />
+        <p class="hint full">更新后会保留原固定设备指纹（device_id），立即重置失效状态并执行一次同步。留空的字段保持不变。</p>
+        <label class="full">
+          <span>新 Cookie</span>
+          <textarea name="cookie" rows="4" placeholder="粘贴最新 Cookie"></textarea>
+        </label>
+        <label class="full">
+          <span>新 Token / token_online</span>
+          <input name="token" placeholder="粘贴最新 Token" />
+        </label>
+        <label class="full">
+          <span>新 OpenID</span>
+          <input name="open_id" placeholder="粘贴最新 OpenID" />
+        </label>
+        <div class="modal-actions full">
+          <button type="button" class="btn btn-ghost" data-close="sessionModal">取消</button>
+          <button type="submit" class="btn btn-primary">更新并重连</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 推送设置弹窗 -->
+  <div class="modal-backdrop hidden" id="notifyModal">
+    <div class="modal">
+      <div class="modal-header">
+        <h2>失效提醒与告警推送</h2>
+        <button class="icon-btn" data-close="notifyModal">&times;</button>
+      </div>
+      <form id="notifyForm" class="form-grid">
+        <label class="checkbox full">
+          <input type="checkbox" name="enabled" />
+          <span>启用自动推送通知</span>
+        </label>
+        <label class="checkbox">
+          <input type="checkbox" name="notify_on_session_expired" />
+          <span>登录态失效时提醒</span>
+        </label>
+        <label class="checkbox">
+          <input type="checkbox" name="notify_on_low_balance" />
+          <span>低余额告警</span>
+        </label>
+        <label class="checkbox">
+          <input type="checkbox" name="notify_on_low_data" />
+          <span>低流量告警</span>
+        </label>
+        <label>
+          <span>通知冷却（分钟）</span>
+          <input name="cooldown_minutes" type="number" min="1" max="10080" value="360" />
+        </label>
+        <label class="full">
+          <span>Bark 推送地址</span>
+          <input name="bark_url" placeholder="https://api.day.app/你的KEY" />
+        </label>
+        <label class="full">
+          <span>企业微信 Webhook</span>
+          <input name="wecom_webhook" placeholder="https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=..." />
+        </label>
+        <label class="full">
+          <span>钉钉 Webhook</span>
+          <input name="dingtalk_webhook" placeholder="https://oapi.dingtalk.com/robot/send?access_token=..." />
+        </label>
+        <label class="full">
+          <span>钉钉加签 Secret（可选）</span>
+          <input name="dingtalk_secret" placeholder="SEC..." />
+        </label>
+        <label>
+          <span>Telegram Bot Token</span>
+          <input name="telegram_bot_token" placeholder="123456:ABC..." />
+        </label>
+        <label>
+          <span>Telegram Chat ID</span>
+          <input name="telegram_chat_id" placeholder="你的 Chat ID" />
+        </label>
+        <label class="full">
+          <span>通用 Webhook URL（可选）</span>
+          <input name="generic_webhook_url" placeholder="接收 POST JSON {title, body}" />
+        </label>
+        <div class="modal-actions full">
+          <button type="button" class="btn btn-ghost" id="btnTestNotify">发送测试推送</button>
+          <button type="button" class="btn btn-ghost" data-close="notifyModal">取消</button>
+          <button type="submit" class="btn btn-primary">保存设置</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="toast hidden" id="toast"></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

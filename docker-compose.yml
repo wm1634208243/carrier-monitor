@@ -1,0 +1,17 @@
+services:
+  carrier-monitor:
+    build: .
+    container_name: carrier-monitor
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      - TZ=Asia/Shanghai
+      - DATA_DIR=/app/data
+      - SEED_DEMO_ACCOUNTS=true
+      # 建议配置固定加密密钥，防止更换容器时无法解密历史会话
+      # - SESSION_SECRET=change-me-to-a-long-random-string
+      # 如需公网暴露 API，请取消注释设置访问密钥
+      # - API_KEY=your-api-key
+    volumes:
+      - ./data:/app/data
